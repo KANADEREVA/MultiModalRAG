@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+chromadb
+sentence-transformers
+torch
+Pillow
+ollama
+pydantic
