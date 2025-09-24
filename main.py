@@ -11,6 +11,10 @@ from typing import List, Optional
 from sentence_transformers import SentenceTransformer
 from PIL import Image
 import io
+# For PDF and DOCX parsing
+from pypdf import PdfReader
+from docx import Document
+
 
 # --- Configuration ---
 # Make sure you have a model running in Ollama, e.g., `ollama run llama3`
@@ -34,9 +38,9 @@ app.add_middleware(
 )
 
 # --- ChromaDB & Embedding Model Initialization ---
-# Using an in-memory/on-disk client for simplicity.
-# For production, you might run ChromaDB as a separate server.
-client = chromadb.Client() 
+# Using a persistent, on-disk client to store data between sessions.
+CHROMA_PATH = "chroma_db"
+client = chromadb.PersistentClient(path=CHROMA_PATH) 
 
 # The collection will store our vectors.
 # The 'hnsw:space': 'cosine' is important for CLIP embeddings.
@@ -101,6 +105,30 @@ def process_and_store_image(image_bytes: bytes, filename: str):
     )
     print(f"Added image {filename} to the collection.")
 
+def extract_text_from_pdf(file_bytes: bytes) -> str:
+    """Extracts text from a PDF file."""
+    reader = PdfReader(io.BytesIO(file_bytes))
+    text = ""
+    for page in reader.pages:
+        text += page.extract_text() + "\n"
+    return text
+
+def extract_text_from_docx(file_bytes: bytes) -> str:
+    """Extracts text from a DOCX file."""
+    document = Document(io.BytesIO(file_bytes))
+    text = ""
+    for paragraph in document.paragraphs:
+        text += paragraph.text + "\n"
+    return text
+
+
+# --- Installation Note ---
+# To use PDF and DOCX support, ensure you have the necessary libraries installed:
+# pip install pypdf python-docx
+# -------------------------
+
+
+
 
 # --- API Endpoints ---
 
@@ -114,16 +142,23 @@ async def upload_file(file: UploadFile = File(...)):
     content_type = file.content_type
     
     try:
+        contents = await file.read()
         if content_type == "text/plain":
-            contents = await file.read()
             process_and_store_text(contents.decode("utf-8"), filename)
             return {"message": f"Text file '{filename}' processed and stored."}
         elif content_type in ["image/png", "image/jpeg", "image/jpg"]:
-            contents = await file.read()
             process_and_store_image(contents, filename)
             return {"message": f"Image file '{filename}' processed and stored."}
+        elif content_type == "application/pdf":
+            extracted_text = extract_text_from_pdf(contents)
+            process_and_store_text(extracted_text, filename)
+            return {"message": f"PDF file '{filename}' processed and stored."}
+        elif content_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+            extracted_text = extract_text_from_docx(contents)
+            process_and_store_text(extracted_text, filename)
+            return {"message": f"DOCX file '{filename}' processed and stored."}
         else:
-            raise HTTPException(status_code=400, detail="Unsupported file type. Please upload .txt, .png, or .jpg files.")
+            raise HTTPException(status_code=400, detail="Unsupported file type. Please upload .txt, .png, .jpg, .pdf, or .docx files.")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to process file: {str(e)}")
 

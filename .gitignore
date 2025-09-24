@@ -12,3 +12,6 @@ uploads/
 
 # Environment variables
 .env*
+
+# ChromaDB persistent storage
+chroma_db/
